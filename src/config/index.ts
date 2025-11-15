@@ -5,13 +5,16 @@ import { z } from 'zod';
 
 const jobSchema = z.object({
   name: z.string(),
-  facility: z.enum(['Indoor', 'Outdoor']),
-  court: z.string().optional(),
-  date: z.string(),
-  startTime: z.string(),
-  durationMinutes: z.number().positive(),
-  players: z.number().int().positive(),
+  date: z.string().optional(),
+  startTime: z.string().optional(),
+  durationString: z.string().optional(),
   notify: z.boolean().default(false),
+  booking_window: z.object({
+    start_datetime: z.string(),
+    end_datetime: z.string(),
+  }).optional(),
+  snipe_early_start_minutes: z.number().int().positive().optional().default(1),
+  timezone_offset: z.string().optional().default("-05:00"), // New field with default for New York EST
 });
 
 const configSchema = z.object({

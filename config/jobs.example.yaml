@@ -1,10 +1,13 @@
 # Example booking jobs
 jobs:
   - name: "Weekend Indoor"
-    facility: "Indoor"
-    court: "Court 4"
     date: "2025-11-15"
     startTime: "07:00"
-    durationMinutes: 60
-    players: 2
+    durationString: "2 hours"
     notify: true
+    # New booking window for sniping
+    booking_window:
+      start_datetime: "2025-11-15T09:57:00"
+      end_datetime: "2025-11-15T23:57:00"   
+    snipe_early_start_minutes: 1
+    timezone_offset: "-05:00"

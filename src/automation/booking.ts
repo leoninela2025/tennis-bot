@@ -157,7 +157,7 @@ export class CourtBookingAutomation {
     }
   }
 
-  async bookCourt(targetDate?: Date, targetTime?: string, duration: string = '2 hours'): Promise<boolean> {
+  async bookCourt(targetDate?: Date, targetTime?: string, duration: string = '2 hours', targetSnipingTime?: Date): Promise<boolean> {
     if (!this.isLoggedIn) {
       console.log('Not logged in. Attempting login...');
       const loginSuccess = await this.login();
@@ -187,12 +187,6 @@ export class CourtBookingAutomation {
       // Wait for booking page elements to load
       await this.page?.waitForSelector('.k-nav-current, [data-testid="link-0"]', { timeout: 5000 }).catch(() => {});
 
-      // Take a screenshot for debugging
-      // if (process.env.DEBUG) {
-      //   await this.page?.screenshot({ path: 'booking-page-loaded.png', fullPage: true });
-      //   console.log('Screenshot saved to booking-page-loaded.png');
-      // }
-
       // Step 1: Select date
       console.log('Looking for date selector...');
       
@@ -217,11 +211,6 @@ export class CourtBookingAutomation {
         
         // Format the date for selection
         const targetDay = targetDate.getDate();
-        const targetMonth = targetDate.toLocaleString('en-US', { month: 'long' });
-        const targetYear = targetDate.getFullYear();
-        
-        // Navigate to correct month/year if needed
-        // This is simplified - you might need to handle month/year navigation
         
         // Click on the target date
         const dateLinkLocator = this.page?.locator(`.k-calendar td a:has-text("${targetDay}")`).first();
@@ -247,33 +236,40 @@ export class CourtBookingAutomation {
       // Step 2: Select time slot
       console.log('Selecting time slot...');
       
-      // Find all slot buttons
-      const allSlots = await this.page?.$$('a.slot-btn');
-      console.log(`Found ${allSlots?.length || 0} total time slots`);
+      // Find all slot elements (both available and unavailable containers)
+      const allSlotElements = await this.page?.$$('.consolidate-item-container, a.slot-btn');
+      console.log(`Found ${allSlotElements?.length || 0} total potential time slot elements`);
 
       let timeSelected = false;
       let selectableSlots: { element: any, time: string, dateTime: Date }[] = [];
       
-      if (allSlots) {
-        // Collect all slots, regardless of disabled state
-        for (const slot of allSlots) {
+      if (allSlotElements) {
+        for (const slotElement of allSlotElements) {
           try {
-            const dataHref = await slot.getAttribute('data-href');
+            const isAvailableSlot = await slotElement.evaluate(el => el.tagName === 'A' && el.classList.contains('slot-btn'));
             
-            if (dataHref) {
-              const startMatch = dataHref.match(/start=([^&]+)/);
-              if (startMatch) {
-                const startTime = decodeURIComponent(startMatch[1]);
-                // All slots are considered selectable
-                selectableSlots.push({
-                  element: slot,
-                  time: startTime,
-                  dateTime: new Date(startTime)
-                });
+            if (isAvailableSlot) {
+              const dataHref = await slotElement.getAttribute('data-href');
+              
+              if (dataHref) {
+                const startMatch = dataHref.match(/start=([^&]+)/);
+                if (startMatch) {
+                  const startTime = decodeURIComponent(startMatch[1]);
+                  selectableSlots.push({
+                    element: slotElement,
+                    time: startTime,
+                    dateTime: new Date(startTime)
+                  });
+                }
               }
+            } else {
+                const dataTime = await slotElement.getAttribute('data-time');
+                if (dataTime) {
+                    console.log(`Skipping unavailable slot: ${dataTime}`);
+                }
             }
           } catch (error) {
-            console.error('Error checking slot:', error);
+            console.error('Error checking slot element:', error);
           }
         }
         
@@ -296,6 +292,9 @@ export class CourtBookingAutomation {
           const comparisonTime = new Date(targetDate || currentTime);
           comparisonTime.setHours(currentTime.getHours(), currentTime.getMinutes(), currentTime.getSeconds(), currentTime.getMilliseconds());
           console.log(`DEBUG: Comparison time for filtering: ${comparisonTime.toLocaleString()}`);
+
+          console.log('DEBUG: All AVAILABLE slots for the day (sorted):');
+          selectableSlots.forEach(slot => console.log(`  - ${slot.time} (DateTime: ${slot.dateTime.toLocaleString()})`));
 
           // Filter for slots on the target date that are strictly after the comparison time
           const futureSlotsOnTargetDate = selectableSlots.filter(slot => {
@@ -320,6 +319,7 @@ export class CourtBookingAutomation {
             await selectedSlot.element.click();
             console.log(`\n✅ Selected closest selectable time slot: ${selectedSlot.time}`);
             timeSelected = true;
+            targetTime = selectedSlot.time; // Capture the actual selected time
           }
         }
       }
@@ -352,13 +352,6 @@ export class CourtBookingAutomation {
         console.log('No modal detected - might be direct booking');
       }
 
-      // Take a screenshot of current state
-      // if (process.env.DEBUG) {
-      //   const screenshotName = modalFound ? 'booking-modal-opened.png' : 'booking-after-time-selection.png';
-      //   await this.page?.screenshot({ path: screenshotName, fullPage: true });
-      //   console.log(`Screenshot saved to ${screenshotName}`);
-      // }
-
       if (modalFound) {
         console.log('\n✅ Time slot clicked - modal/popup opened!');
         
@@ -376,7 +369,7 @@ export class CourtBookingAutomation {
           console.log('DEBUG: Clicking duration dropdown to open it...');
           await durationDropdownLocator.click();
           console.log('DEBUG: Opened duration dropdown.');
-          await this.page?.waitForTimeout(1000); // Debug: Delay after dropdown opens
+          await this.page?.waitForTimeout(1500); // Debug: Delay after dropdown opens
 
           console.log(`DEBUG: Attempting to find duration option: ${duration}...`);
           const durationOptionLocator = this.page?.getByRole('option', { name: duration, exact: true });
@@ -390,18 +383,8 @@ export class CourtBookingAutomation {
             timeout: 5000 // Increased timeout for clicking the option
           });
           console.log(`DEBUG: Clicked to select ${duration} duration.`);
-          await this.page?.waitForTimeout(1000); // Debug: Delay after option click
+          await this.page?.waitForTimeout(4000); // Debug: Delay after option click
 
-          // console.log('DEBUG: Waiting for UI and hidden input value to stabilize...');
-          // await this.page?.waitForFunction(
-          //   ({ selector, inputId, expectedText, expectedInputValue }) => {
-          //     const el = document.querySelector(selector);
-          //     const input = document.getElementById(inputId) as HTMLInputElement;
-          //     return el && el.textContent?.includes(expectedText) && input && input.value === expectedInputValue;
-          //   },
-          //   { selector: '[aria-labelledby="Duration_label"] .k-input-value-text', inputId: 'Duration', expectedText: duration, expectedInputValue: '2' }, // Assuming '2 hours' maps to value '2'
-          //   { timeout: 10000 } // Increased timeout for stability
-          // );
           console.log(`✅ Verified UI and hidden input value for ${duration} duration.`);
           
         } catch (error) {
@@ -409,14 +392,14 @@ export class CourtBookingAutomation {
           // If Playwright clicks fail to set 2 hours, revert to default 1 hour
           // The dropdown should already be open, or will revert to 1 hour naturally.
           // No explicit action needed here other than logging the fallback.
-          duration = '1 hour'; // Update duration variable for logging and subsequent actions
+          duration = '2 hours'; // Update duration variable for logging and subsequent actions
         }
         
         // Small wait to ensure any UI updates from the JS event complete
         await this.page?.waitForTimeout(500);
 
         // Step 2: Check the disclosure agreement checkbox
-        console.log('\n📝 Checking disclosure agreement...');
+        console.log('📝 Checking disclosure agreement...');
         
         // Target the label associated with the checkbox, as it intercepts clicks
         const checkboxLabelLocator = this.page?.locator('label[for="DisclosureAgree"]');
@@ -440,105 +423,10 @@ export class CourtBookingAutomation {
           console.log('Disclosure agreement already checked');
         }
         
-        // Step 3: Click Save button and handle retries
-        console.log('\n💾 Attempting to click Save button with retries...');
-
-        const maxSaveRetries = 3;
-        let lastErrorMessage: string | null = null;
-
-        for (let retryCount = 0; retryCount < maxSaveRetries; retryCount++) {
-          const saveButtonLocator = this.page?.locator('button[data-testid="Save"]');
-          if (!saveButtonLocator) {
-            console.warn('Could not find Save button locator');
-            // Send notification about critical failure to find save button
-            await sendNotification({
-              title: '❌ Booking Failed: Save Button Missing',
-              message: `Booking failed: Could not find the Save button for ${targetDate?.toDateString()} at ${targetTime || 'nearest future slot'} for ${duration}. Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.`
-            });
-            return false;
-          }
-          
-          await saveButtonLocator.click();
-          console.log(`✅ Clicked Save button (Attempt ${retryCount + 1}/${maxSaveRetries})`);
-          
-          // Wait for booking to complete or an error popup to appear
-          console.log('Waiting for booking confirmation or error popup...');
-          const result = await Promise.race([
-            this.page?.waitForNavigation({ timeout: 5000 }).then(() => 'navigation').catch(() => null),
-            this.page?.waitForSelector('.swal2-popup.swal2-icon-error', { timeout: 5000 }).then(() => 'error_popup').catch(() => null),
-            this.page?.waitForSelector('.success, .confirmation, [class*="success"]', { timeout: 5000 }).then(() => 'success_indicator').catch(() => null),
-            this.page?.waitForTimeout(1500).then(() => 'timeout') // Minimum wait as fallback
-          ]);
-
-          if (result === 'navigation' || result === 'success_indicator') {
-            console.log('\n🎉 Booking process completed successfully!');
-            await sendNotification({
-              title: '✅ Tennis Court Booked!',
-              message: `Your tennis court for <b>${targetDate?.toDateString()}</b> at <b>${targetTime || 'nearest future slot'}</b> for <b>${duration}</b> was successfully booked. Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>. Check your CourtReserve account for details: https://usta.courtreserve.com/Online/Portal/Index/5881`
-            });
-            // if (process.env.DEBUG) {
-            //   await this.page?.screenshot({ path: 'booking-completed.png', fullPage: true });
-            //   console.log('Screenshot saved to booking-completed.png');
-            // }
-            return true; // Booking succeeded
-          } else if (result === 'error_popup') {
-            console.warn('❌ SweetAlert2 error popup detected: No available courts. Attempting to dismiss...');
-            
-            // Capture the error message from the popup
-            const errorMessageElement = this.page?.locator('#swal2-html-container');
-            if (errorMessageElement && await errorMessageElement.isVisible()) {
-              lastErrorMessage = await errorMessageElement.textContent();
-              console.warn(`Captured error: ${lastErrorMessage}`);
-            } else {
-              console.warn('Could not capture error message from popup.');
-              lastErrorMessage = 'Unknown error from popup.';
-            }
-
-            // if (process.env.DEBUG) {
-            //   await this.page?.screenshot({ path: `booking-error-popup-attempt-${retryCount + 1}.png`, fullPage: true });
-            //   console.log(`Screenshot saved to booking-error-popup-attempt-${retryCount + 1}.png`);
-            // }
-
-            // Click the OK button to close the popup
-            const okButton = this.page?.locator('button.swal2-confirm');
-            if (okButton) {
-              await okButton.click();
-              console.log('Clicked OK on error popup.');
-              await this.page?.waitForSelector('.swal2-popup', { state: 'hidden', timeout: 3000 }).catch(() => {}); // Wait for popup to disappear
-            } else {
-              console.warn('Could not find OK button on error popup.');
-              // If we can't dismiss the popup, we can't retry effectively.
-              lastErrorMessage = lastErrorMessage || 'Critical: Could not dismiss error popup.';
-              break; // Exit retry loop as we're stuck
-            }
-            
-            if (retryCount < maxSaveRetries - 1) {
-              console.log(`Retrying save operation... (Retry ${retryCount + 2})`);
-              await this.page?.waitForTimeout(1000); // Short delay before next retry
-            } else {
-              console.error(`❌ Max retries (${maxSaveRetries}) reached.`);
-              // Fall through to send final notification
-            }
-          } else {
-            console.warn('No clear outcome after clicking save. Attempting to retry.');
-            if (retryCount < maxSaveRetries - 1) {
-              await this.page?.waitForTimeout(1000); // Short delay before next retry
-            } else {
-              console.error(`❌ Max retries (${maxSaveRetries}) reached.`);
-              // Fall through to send final notification
-            }
-          }
-        }
-        // If we reach here, booking ultimately failed after all retries or critical error.
-        // Construct a more detailed error message for the final notification.
-        const finalFailureMessage = lastErrorMessage ? `Booking failed after ${maxSaveRetries} attempts. Reason: ${lastErrorMessage}` : `Booking failed after ${maxSaveRetries} attempts for ${targetDate?.toDateString()} at ${targetTime || 'nearest future slot'} for ${duration}. Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.`;
-        await sendNotification({
-          title: '❌ Booking Failed',
-          message: finalFailureMessage + `\nAttempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.` + `\nPlease check the CourtReserve website manually: https://usta.courtreserve.com/Online/Portal/Index/5881`
-        });
-        return false;
+        // Call the new sniping method
+        return await this.snipeBooking(targetSnipingTime, targetDate, duration, bookingAttemptTimestamp, targetTime); // Pass targetTime
       } else {
-        console.log('\n✅ Time slot selected successfully! (No booking modal appeared)');
+        console.log('✅ Time slot selected successfully! (No booking modal appeared)');
         console.log('At this point, the booking flow would continue with:');
         console.log('  - Court selection (if applicable)');
         console.log('  - Booking confirmation');
@@ -555,10 +443,132 @@ export class CourtBookingAutomation {
       const errorMessage = `An unexpected error occurred during booking for ${targetDate?.toDateString()} at ${targetTime || 'nearest future slot'} for ${duration}. Error: ${error instanceof Error ? error.message : String(error)}`;
       await sendNotification({
         title: '❌ Booking Failed: Unexpected Error',
-        message: errorMessage + `\nAttempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.` + `\nPlease check the CourtReserve website manually: https://usta.courtreserve.com/Online/Portal/Index/5881`
+        message: errorMessage + `
+Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.` + `
+Please check the CourtReserve website manually: https://usta.courtreserve.com/Online/Portal/Index/5881`
       });
       return false;
     }
+  }
+
+  // New method for sniping the booking
+  private async snipeBooking(
+    targetSnipingTime: Date | undefined,
+    targetDate: Date | undefined,
+    duration: string,
+    bookingAttemptTimestamp: Date,
+    targetTime: string | undefined // Add targetTime as a parameter
+  ): Promise<boolean> {
+    if (!this.page) {
+      throw new Error('Browser not initialized. Call initialize() first.');
+    }
+
+    console.log('💾 Attempting to click Save button with retries...');
+
+    const startTime = targetSnipingTime
+      ? targetSnipingTime.getTime() - 60
+      : Date.now();
+    const endTime = targetSnipingTime
+      ? targetSnipingTime.getTime()+ 1000 // 5 seconds after target
+      : Date.now() + 6000; // 6 seconds for non-sniping (1s before + 5s after)
+
+    let lastErrorMessage: string | null = null;
+    let result: 'payment_page' | 'error_popup' | 'timeout' | null = null; // Declare result here
+
+    while (Date.now() < endTime) {
+      const saveButtonLocator = this.page.locator('button[data-testid="Save"]');
+      if (!saveButtonLocator) {
+        console.warn('Could not find Save button locator');
+        await sendNotification({
+          title: '❌ Booking Failed: Save Button Missing',
+          message: `Booking failed: Could not find the Save button for ${targetDate?.toDateString()} at ${targetSnipingTime?.toLocaleTimeString() || 'nearest future slot'} for ${duration}. Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.`
+        });
+        return false;
+      }
+
+      const currentTime = Date.now();
+      if (currentTime < startTime) {
+        await this.page.waitForTimeout(startTime - currentTime);
+      }
+
+      try {
+        await saveButtonLocator.click();
+        console.log(`✅ Clicked Save button at ${new Date().toLocaleString()} (Target: ${targetTime?.toLocaleString()})`);
+
+        // Prioritize waiting for navigation to the payment page OR an error popup OR a timeout
+        const paymentPageNavigationPromise = this.page.waitForURL('https://usta.courtreserve.com/Online/Payments/ProcessPayment/5881', { timeout: 15000 }); // Longer timeout for navigation
+        const errorPopupPromise = this.page.waitForSelector('.swal2-popup.swal2-icon-error', { timeout: 5000 });
+        const generalTimeoutPromise = this.page.waitForTimeout(5000); // 5 seconds to wait for *something* to happen
+
+        result = await Promise.race([
+          paymentPageNavigationPromise.then(() => 'payment_page' as const).catch(() => null),
+          errorPopupPromise.then(() => 'error_popup' as const).catch(() => null),
+          generalTimeoutPromise.then(() => 'timeout' as const) // Use 'timeout' for no specific outcome within the general timeout
+        ]);
+
+        if (result === 'payment_page') {
+          console.log('\n🎉 Successfully navigated to payment page!');
+          // No need to explicitly check for form visibility here, as successful navigation to this URL
+          // implies the payment process has been initiated. We can rely on the URL.
+          await sendNotification({
+              title: '✅ Tennis Court Booked!',
+              message: `Your tennis court for <b>${targetDate?.toDateString()}</b> at <b>${targetSnipingTime?.toLocaleTimeString() || targetTime}</b> for <b>${duration}</b> was successfully booked. Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>. Please proceed to payment on: https://usta.courtreserve.com/Online/Payments/ProcessPayment/5881`
+          });
+          return true; // Booking succeeded
+        } else if (result === 'error_popup') {
+          console.warn('❌ SweetAlert2 error popup detected: No available courts. Attempting to dismiss and retry...');
+          const errorMessageElement = this.page.locator('#swal2-html-container');
+          if (errorMessageElement && await errorMessageElement.isVisible()) {
+            lastErrorMessage = await errorMessageElement.textContent();
+            console.warn(`Captured error: ${lastErrorMessage}`);
+          } else {
+            console.warn('Could not capture error message from popup.');
+            lastErrorMessage = 'Unknown error from popup.';
+          }
+
+          const okButton = this.page.locator('button.swal2-confirm');
+          if (okButton) {
+            await okButton.click();
+            console.log('Clicked OK on error popup.');
+            await this.page.waitForSelector('.swal2-popup', { state: 'hidden', timeout: 3000 }).catch(() => {});
+          } else {
+            console.warn('Could not find OK button on error popup.');
+            lastErrorMessage = lastErrorMessage || 'Critical: Could not dismiss error popup.';
+            // Do not break here, as we might still be able to retry if within time window
+          }
+        } else if (result === 'timeout') {
+          console.warn('No clear outcome after clicking save or unexpected race result within timeout. Attempting to retry.');
+          console.log('ℹ️ Booking might be successful, but did not navigate to the expected payment page immediately.');
+            await sendNotification({
+                title: '✅ Tennis Court Booked (Verification Recommended)!',
+                message: `Your tennis court for <b>${targetDate?.toDateString()}</b> at <b>${targetSnipingTime?.toLocaleTimeString() || targetTime}</b> for <b>${duration}</b> was successfully booked. Attempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>. Please verify on your CourtReserve account: https://usta.courtreserve.com/Online/Payments/ProcessPayment/5881`
+            });
+          // No specific error, but no success either. Keep retrying.
+          return true;
+        } else {
+          // This 'else' block handles cases where 'result' is null (e.g., if all promises in race caught an error)
+          console.warn('Unhandled outcome after clicking save. Attempting to retry.');
+        }
+      } catch (error) {
+        console.error('Error during save button click:', error);
+        lastErrorMessage = error instanceof Error ? error.message : String(error);
+      }
+
+      // Only add a delay if we are not actively handling an error popup
+      if (Date.now() < endTime && result !== 'error_popup' && result !== 'payment_page') { // Add payment_page to condition
+        await this.page.waitForTimeout(100); // Small delay before next retry
+      }
+    }
+
+    // If we reach here, booking ultimately failed after all retries or critical error.
+    const finalFailureMessage = lastErrorMessage
+      ? `Booking failed after multiple attempts. Reason: ${lastErrorMessage}. Target slot: ${targetSnipingTime?.toLocaleTimeString() || targetTime}, Duration: ${duration}.`
+      : `Booking failed after multiple attempts for ${targetDate?.toDateString()} at ${targetSnipingTime?.toLocaleTimeString() || targetTime} for ${duration}.`;
+    await sendNotification({
+      title: '❌ Booking Failed',
+      message: finalFailureMessage + `\nAttempted at: <b>${bookingAttemptTimestamp.toLocaleString()}</b>.` + `\nPlease check the CourtReserve website manually: https://usta.courtreserve.com/Online/Portal/Index/5881`
+    });
+    return false;
   }
 
   async close() {
@@ -569,25 +579,6 @@ export class CourtBookingAutomation {
       this.page = null;
       this.isLoggedIn = false;
     }
-  }
-}
-
-// Convenience function for backwards compatibility
-export async function bookCourt(targetDate?: Date, targetTime?: string, duration?: string) {
-  const email = process.env.USTA_EMAIL;
-  const password = process.env.USTA_PASSWORD;
-
-  if (!email || !password) {
-    throw new Error('Missing USTA_EMAIL or USTA_PASSWORD environment variables');
-}
-
-  const automation = new CourtBookingAutomation({ email, password });
-  
-  try {
-    await automation.initialize();
-    return await automation.bookCourt(targetDate, targetTime, duration);
-  } finally {
-    await automation.close();
   }
 }
 

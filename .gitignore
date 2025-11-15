@@ -4,3 +4,4 @@ dist/
 playwright-report/
 trace.zip
 *.log
+.pnpm-store/
