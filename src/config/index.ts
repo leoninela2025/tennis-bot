@@ -9,12 +9,16 @@ const jobSchema = z.object({
   startTime: z.string().optional(),
   durationString: z.string().optional(),
   notify: z.boolean().default(false),
-  booking_window: z.object({
-    start_datetime: z.string(),
-    end_datetime: z.string(),
-  }).optional(),
+  booking_window: z
+    .object({
+      start_datetime: z.string(),
+      end_datetime: z.string(),
+    })
+    .optional(),
   snipe_early_start_minutes: z.number().int().positive().optional().default(1),
-  timezone_offset: z.string().optional().default("-05:00"), // New field with default for New York EST
+  timezone_offset: z.string().optional().default('-05:00'), // New field with default for New York EST
+  // How many milliseconds before the target sniping time to start clicking "Save"
+  sniping_offset_ms: z.number().int().nonnegative().optional().default(60),
 });
 
 const configSchema = z.object({

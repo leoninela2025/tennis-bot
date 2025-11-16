@@ -47,7 +47,8 @@ export class Scheduler {
         console.log(`start_datetime: ${start_datetime}`);
         console.log(`end_datetime: ${end_datetime}`);
         const snipeEarlyStartMinutes = jobConfig.snipe_early_start_minutes ?? 1;
-        const timezoneOffset = jobConfig.timezone_offset ?? "-05:00"; // Use configured offset or default
+        const timezoneOffset = jobConfig.timezone_offset ?? '-05:00'; // Use configured offset or default
+        const snipingOffsetMs = jobConfig.sniping_offset_ms ?? 60;
 
         // Append timezone offset to the ISO string to ensure correct Date object interpretation
         const start = new Date(`${start_datetime}${timezoneOffset}`);
@@ -86,7 +87,13 @@ export class Scheduler {
               bookingTargetDate.setDate(bookingTargetDate.getDate() + 2);
 
               // Pass bookingTargetDate as targetDate to the bookCourt method
-              const success = await automation.bookCourt(bookingTargetDate, undefined, jobConfig.durationString, targetSnipingTime);
+              const success = await automation.bookCourt(
+                bookingTargetDate,
+                undefined,
+                jobConfig.durationString,
+                targetSnipingTime,
+                snipingOffsetMs
+              );
               if (success) {
                 console.log(`Job ${jobConfig.name} completed successfully for ${targetSnipingTime.toLocaleString()}`);
               } else {

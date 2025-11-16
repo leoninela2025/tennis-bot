@@ -168,7 +168,8 @@ export class CourtBookingAutomation {
     targetDate?: Date,
     targetTime?: string,
     duration: string = '2 hours',
-    targetSnipingTime?: Date
+    targetSnipingTime?: Date,
+    snipingOffsetMs: number = 60
   ): Promise<boolean> {
     await this.ensureLoggedIn();
 
@@ -209,7 +210,8 @@ export class CourtBookingAutomation {
         targetDate,
         duration,
         bookingAttemptTimestamp,
-        resolvedTargetTime
+        resolvedTargetTime,
+        snipingOffsetMs
       );
     } catch (error) {
       console.error('Error booking court:', error);
@@ -469,20 +471,20 @@ Please check the CourtReserve website manually: https://usta.courtreserve.com/On
     });
   }
 
-  // New method for sniping the booking
   private async snipeBooking(
     targetSnipingTime: Date | undefined,
     targetDate: Date | undefined,
     duration: string,
     bookingAttemptTimestamp: Date,
-    targetTime: string | undefined // Add targetTime as a parameter
+    targetTime: string | undefined,
+    snipingOffsetMs: number // milliseconds before targetSnipingTime to start clicking
   ): Promise<boolean> {
     if (!this.page) {
       throw new Error('Browser not initialized. Call initialize() first.');
     }
 
     const startTime = targetSnipingTime
-      ? targetSnipingTime.getTime() - 60
+      ? targetSnipingTime.getTime() - snipingOffsetMs
       : Date.now();
     const endTime = targetSnipingTime
       ? targetSnipingTime.getTime()+ 1000

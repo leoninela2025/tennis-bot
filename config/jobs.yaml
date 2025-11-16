@@ -9,3 +9,4 @@ jobs:
       end_datetime: "2025-11-15T23:57:00"   
     snipe_early_start_minutes: 1
     timezone_offset: "-05:00"
+    sniping_offset_ms: 60
