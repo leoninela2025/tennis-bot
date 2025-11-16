@@ -8,8 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "test": "vitest",
-    "test-login": "ts-node src/test-login.ts",
-    "test-booking": "ts-node src/test-booking.ts"
+    "test-login": "ts-node tests/test-login.ts",
+    "test-booking": "ts-node tests/test-booking.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
@@ -20,6 +20,7 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.56.1",
     "@types/node": "^20.11.30",
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^6.4.15",

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { CourtBookingAutomation } from './automation/booking';
+import { CourtBookingAutomation } from '../src/automation/booking';
 
 async function testBooking() {
   const email = process.env.USTA_EMAIL;
