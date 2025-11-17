@@ -6,3 +6,4 @@ trace.zip
 *.log
 .pnpm-store/
 .cursor/
+release/
